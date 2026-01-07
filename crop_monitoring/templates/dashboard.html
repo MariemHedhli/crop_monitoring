@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crop Monitoring Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 0; 
+            padding: 20px; 
+            background-color: #f5f5f5;
+        }
+        .container { max-width: 1400px; margin: 0 auto; }
+        h1 { color: #2c3e50; margin-bottom: 10px; }
+        h2 { color: #34495e; margin-top: 30px; margin-bottom: 15px; border-bottom: 2px solid #3498db; padding-bottom: 5px; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 30px; }
+        .stat-card { 
+            background: white; 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        .stat-card h3 { margin: 0 0 10px 0; color: #7f8c8d; font-size: 14px; text-transform: uppercase; }
+        .stat-card .value { font-size: 32px; font-weight: bold; color: #2c3e50; }
+        .stat-card.anomalies .value { color: #e74c3c; }
+        .stat-card.recommendations .value { color: #3498db; }
+        section { 
+            background: white; 
+            padding: 20px; 
+            margin-bottom: 24px; 
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .chart-container { position: relative; height: 300px; margin-bottom: 20px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 15px; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background-color: #3498db; color: white; font-weight: 600; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        tr:hover { background-color: #f1f1f1; }
+        .badge { 
+            display: inline-block; 
+            padding: 4px 8px; 
+            border-radius: 4px; 
+            font-size: 12px; 
+            font-weight: bold;
+        }
+        .badge-high { background-color: #e74c3c; color: white; }
+        .badge-medium { background-color: #f39c12; color: white; }
+        .badge-low { background-color: #95a5a6; color: white; }
+        .filters {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .filters form {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: end;
+        }
+        .filters .form-group {
+            flex: 1;
+            min-width: 200px;
+        }
+        .filters label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #34495e;
+        }
+        .filters select, .filters input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .filters button {
+            padding: 10px 20px;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .filters button:hover {
+            background-color: #2980b9;
+        }
+        .filters .reset-btn {
+            background-color: #95a5a6;
+        }
+        .filters .reset-btn:hover {
+            background-color: #7f8c8d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🌾 Crop Monitoring Dashboard</h1>
+        <p>Plateforme de surveillance des cultures avec détection d'anomalies par IA</p>
+
+        <div class="filters">
+            <form method="get" action="">
+                <div class="form-group">
+                    <label for="farm_id">Filtrer par Ferme:</label>
+                    <select name="farm_id" id="farm_id">
+                        <option value="">Toutes les fermes</option>
+                        {% for farm in all_farms %}
+                        <option value="{{ farm.id }}" {% if current_farm_id == farm.id|stringformat:"s" %}selected{% endif %}>
+                            {{ farm.name }} ({{ farm.owner }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="owner">Filtrer par Propriétaire:</label>
+                    <select name="owner" id="owner">
+                        <option value="">Tous les propriétaires</option>
+                        {% for owner_name in all_owners %}
+                        <option value="{{ owner_name }}" {% if current_owner == owner_name %}selected{% endif %}>
+                            {{ owner_name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="anomaly_type">Filtrer par Type d'Anomalie:</label>
+                    <select name="anomaly_type" id="anomaly_type">
+                        <option value="">Tous les types</option>
+                        {% for anom_type in all_anomaly_types %}
+                        <option value="{{ anom_type }}" {% if current_anomaly_type == anom_type %}selected{% endif %}>
+                            {{ anom_type|title }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <button type="submit">🔍 Filtrer</button>
+                    <a href="?" style="display: inline-block; margin-left: 10px;">
+                        <button type="button" class="reset-btn">🔄 Réinitialiser</button>
+                    </a>
+                </div>
+            </form>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <h3>Fermes</h3>
+                <div class="value">{{ farms|length }}</div>
+            </div>
+            <div class="stat-card">
+                <h3>Parcelles</h3>
+                <div class="value">{{ plots|length }}</div>
+            </div>
+            <div class="stat-card">
+                <h3>Lectures</h3>
+                <div class="value">{{ readings|length }}</div>
+            </div>
+            <div class="stat-card anomalies">
+                <h3>Anomalies</h3>
+                <div class="value">{{ anomalies|length }}</div>
+            </div>
+            <div class="stat-card recommendations">
+                <h3>Recommandations</h3>
+                <div class="value">{{ recommendations|length }}</div>
+            </div>
+        </div>
+
+        {% if owners_stats %}
+        <section>
+            <h2>👥 Statistiques par Propriétaire</h2>
+            <div class="chart-container">
+                <canvas id="ownersChart"></canvas>
+            </div>
+        </section>
+        {% endif %}
+
+        {% if anomaly_types_stats %}
+        <section>
+            <h2>⚠️ Répartition des Anomalies par Type</h2>
+            <div class="chart-container">
+                <canvas id="anomalyTypesChart"></canvas>
+            </div>
+        </section>
+        {% endif %}
+
+        {% if readings %}
+        <section>
+            <h2>📊 Évolution des Capteurs (Dernières Lectures)</h2>
+            <div class="chart-container">
+                <canvas id="sensorChart"></canvas>
+            </div>
+        </section>
+        {% endif %}
+
+    <section>
+        <h2>🏡 Fermes</h2>
+        <table>
+            <tr><th>ID</th><th>Nom</th><th>Propriétaire</th><th>Localisation</th><th>Surface (ha)</th><th>Type de Culture</th></tr>
+            {% for farm in farms %}
+            <tr>
+                <td>{{ farm.id }}</td>
+                <td><strong>{{ farm.name }}</strong></td>
+                <td>{{ farm.owner }}</td>
+                <td>{{ farm.location }}</td>
+                <td>{{ farm.size_hectares|default:"-" }}</td>
+                <td>{{ farm.crop_type|default:"-" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">Aucune ferme enregistrée</td></tr>
+            {% endfor %}
+        </table>
+    </section>
+
+    <section>
+        <h2>Parcelles</h2>
+        <table>
+            <tr><th>ID</th><th>Ferme</th><th>Variété</th><th>Surface (ha)</th></tr>
+            {% for plot in plots %}
+            <tr>
+                <td>{{ plot.id }}</td>
+                <td>{{ plot.farm.name }}</td>
+                <td>{{ plot.crop_variety }}</td>
+                <td>{{ plot.area_hectares }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4">Aucune parcelle</td></tr>
+            {% endfor %}
+        </table>
+    </section>
+
+    <section>
+        <h2>Lectures récentes</h2>
+        <table>
+            <tr><th>ID</th><th>Parcelle</th><th>Type</th><th>Valeur</th><th>Source</th><th>Horodatage</th></tr>
+            {% for reading in readings %}
+            <tr>
+                <td>{{ reading.id }}</td>
+                <td>{{ reading.plot.id }}</td>
+                <td>{{ reading.sensor_type }}</td>
+                <td>{{ reading.value }}</td>
+                <td>{{ reading.source }}</td>
+                <td>{{ reading.timestamp }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">Aucune lecture</td></tr>
+            {% endfor %}
+        </table>
+    </section>
+
+    <section>
+        <h2>⚠️ Anomalies Détectées</h2>
+        <table>
+            <tr><th>ID</th><th>Parcelle</th><th>Type</th><th>Gravité</th><th>Confiance</th><th>Horodatage</th></tr>
+            {% for anomaly in anomalies %}
+            <tr>
+                <td>{{ anomaly.id }}</td>
+                <td>{{ anomaly.plot.id }}</td>
+                <td><strong>{{ anomaly.anomaly_type|title }}</strong></td>
+                <td><span class="badge badge-{{ anomaly.severity }}">{{ anomaly.severity|upper }}</span></td>
+                <td>{{ anomaly.model_confidence|floatformat:2 }}</td>
+                <td>{{ anomaly.timestamp|date:"d/m/Y H:i" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">✅ Aucune anomalie détectée</td></tr>
+            {% endfor %}
+        </table>
+    </section>
+
+    <section>
+        <h2>💡 Recommandations de l'Agent IA</h2>
+        <table>
+            <tr><th>ID</th><th>Anomalie</th><th>Action Recommandée</th><th>Explication</th><th>Confiance</th><th>Horodatage</th></tr>
+            {% for reco in recommendations %}
+            <tr>
+                <td>{{ reco.id }}</td>
+                <td>{{ reco.anomaly_event.id }}</td>
+                <td><strong>{{ reco.recommended_action }}</strong></td>
+                <td>{{ reco.explanation_text }}</td>
+                <td>{{ reco.confidence|floatformat:2 }}</td>
+                <td>{{ reco.timestamp|date:"d/m/Y H:i" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">Aucune recommandation disponible</td></tr>
+            {% endfor %}
+        </table>
+    </section>
+    </div>
+
+    <script>
+        {% if readings %}
+        const readings = [
+            {% for reading in readings %}
+            {
+                timestamp: "{{ reading.timestamp|date:'Y-m-d H:i' }}",
+                sensor_type: "{{ reading.sensor_type }}",
+                value: {{ reading.value }}
+            }{% if not forloop.last %},{% endif %}
+            {% endfor %}
+        ];
+
+        const moistureData = readings.filter(r => r.sensor_type === 'moisture').slice(-10);
+        const tempData = readings.filter(r => r.sensor_type === 'temperature').slice(-10);
+        const humidityData = readings.filter(r => r.sensor_type === 'humidity').slice(-10);
+
+        const ctx = document.getElementById('sensorChart').getContext('2d');
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: moistureData.map(r => r.timestamp.split(' ')[1] || r.timestamp),
+                datasets: [
+                    {
+                        label: 'Moisture (%)',
+                        data: moistureData.map(r => r.value),
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Temperature (°C)',
+                        data: tempData.map(r => r.value),
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Humidity (%)',
+                        data: humidityData.map(r => r.value),
+                        borderColor: 'rgb(255, 206, 86)',
+                        backgroundColor: 'rgba(255, 206, 86, 0.2)',
+                        tension: 0.1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: false
+                    }
+                }
+            }
+        });
+        {% endif %}
+
+        {% if owners_stats %}
+        const ownersData = {
+            labels: [{% for stats in owners_stats %}'{{ stats.name }}'{% if not forloop.last %},{% endif %}{% endfor %}],
+            datasets: [
+                {
+                    label: 'Fermes',
+                    data: [{% for stats in owners_stats %}{{ stats.farms_count }}{% if not forloop.last %},{% endif %}{% endfor %}],
+                    backgroundColor: 'rgba(52, 152, 219, 0.6)',
+                    borderColor: 'rgba(52, 152, 219, 1)',
+                    borderWidth: 1
+                },
+                {
+                    label: 'Anomalies',
+                    data: [{% for stats in owners_stats %}{{ stats.anomalies_count }}{% if not forloop.last %},{% endif %}{% endfor %}],
+                    backgroundColor: 'rgba(231, 76, 60, 0.6)',
+                    borderColor: 'rgba(231, 76, 60, 1)',
+                    borderWidth: 1
+                }
+            ]
+        };
+
+        const ownersCtx = document.getElementById('ownersChart').getContext('2d');
+        new Chart(ownersCtx, {
+            type: 'bar',
+            data: ownersData,
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    },
+                    title: {
+                        display: true,
+                        text: 'Statistiques par Propriétaire'
+                    }
+                }
+            }
+        });
+        {% endif %}
+
+        {% if anomaly_types_stats %}
+        const anomalyTypesData = {
+            labels: [{% for stats in anomaly_types_stats %}'{{ stats.type|title }}'{% if not forloop.last %},{% endif %}{% endfor %}],
+            datasets: [{
+                label: 'Nombre d\'anomalies',
+                data: [{% for stats in anomaly_types_stats %}{{ stats.count }}{% if not forloop.last %},{% endif %}{% endfor %}],
+                backgroundColor: [
+                    'rgba(231, 76, 60, 0.6)',
+                    'rgba(243, 156, 18, 0.6)',
+                    'rgba(241, 196, 15, 0.6)',
+                    'rgba(46, 204, 113, 0.6)',
+                    'rgba(52, 152, 219, 0.6)',
+                    'rgba(155, 89, 182, 0.6)'
+                ],
+                borderColor: [
+                    'rgba(231, 76, 60, 1)',
+                    'rgba(243, 156, 18, 1)',
+                    'rgba(241, 196, 15, 1)',
+                    'rgba(46, 204, 113, 1)',
+                    'rgba(52, 152, 219, 1)',
+                    'rgba(155, 89, 182, 1)'
+                ],
+                borderWidth: 1
+            }]
+        };
+
+        const anomalyTypesCtx = document.getElementById('anomalyTypesChart').getContext('2d');
+        new Chart(anomalyTypesCtx, {
+            type: 'doughnut',
+            data: anomalyTypesData,
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'right'
+                    },
+                    title: {
+                        display: true,
+                        text: 'Répartition des Anomalies'
+                    }
+                }
+            }
+        });
+        {% endif %}
+    </script>
+</body>
+</html>
+
